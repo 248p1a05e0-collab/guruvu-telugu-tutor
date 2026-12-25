@@ -1,0 +1,287 @@
+"""Guruvu - a Telugu-first voice tutor on Sarvam AI.
+
+Run it:  uvicorn app.main:app --reload --port 8000
+Open it: http://127.0.0.1:8000
+"""
+from __future__ import annotations
+
+import base64
+import time
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import mock
+from .chapters import ChapterStore
+from .config import ROOT, settings
+from .sarvam import CreditsExhausted, SarvamClient, SarvamError
+from .tutor import LANGUAGE_NAMES, Session, build_messages
+
+STATIC = ROOT / "static"
+
+store = ChapterStore(settings.data_dir)
+sessions: dict[str, Session] = {}
+client: SarvamClient | None = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global client
+    if settings.api_key and not settings.mock:
+        client = SarvamClient(settings.api_key, settings.base_url)
+    yield
+    if client is not None:
+        await client.aclose()
+
+
+app = FastAPI(title="Guruvu", description="Telugu-first voice tutor on Sarvam AI", lifespan=lifespan)
+
+
+def get_session(session_id: str | None, language: str) -> Session:
+    sid = session_id or uuid.uuid4().hex[:12]
+    session = sessions.get(sid)
+    if session is None:
+        session = Session(id=sid, language=language)
+        sessions[sid] = session
+    if language in LANGUAGE_NAMES:
+        session.language = language
+    return session
+
+
+def _error_response(exc: SarvamError) -> JSONResponse:
+    if isinstance(exc, CreditsExhausted):
+        return JSONResponse(
+            status_code=402,
+            content={
+                "error": "no_credits",
+                "message": "The Sarvam key is valid but the account has no credits. Add credits on indus.sarvam.ai, then try again.",
+                "sarvam": exc.to_dict(),
+            },
+        )
+    return JSONResponse(status_code=502, content={"error": "sarvam_error", "sarvam": exc.to_dict()})
+
+
+async def answer_question(
+    *,
+    session: Session,
+    question: str,
+    chapter_id: str | None,
+    speak: bool,
+) -> dict:
+    """One tutor turn: chapter context -> Sarvam 105B -> Bulbul speech."""
+    timings: dict[str, float] = {}
+    chapter = store.get(chapter_id)
+    context = None
+    if chapter is not None:
+        context = "\n\n".join(chapter.search(question))
+
+    messages = build_messages(
+        language=session.language,
+        question=question,
+        history=session.history,
+        chapter_title=chapter.title if chapter else None,
+        chapter_context=context,
+    )
+
+    started = time.perf_counter()
+    text = await client.chat(messages, model=settings.llm_model)
+    timings["llm_ms"] = round((time.perf_counter() - started) * 1000)
+
+    audio_b64 = None
+    if speak and text:
+        started = time.perf_counter()
+        speaker = settings.voices.get(session.language, settings.voices["te-IN"])
+        wav = await client.speak(text, language_code=session.language, speaker=speaker, model=settings.tts_model)
+        timings["tts_ms"] = round((time.perf_counter() - started) * 1000)
+        audio_b64 = base64.b64encode(wav).decode("ascii")
+
+    session.remember(question, text)
+    return {
+        "session_id": session.id,
+        "language": session.language,
+        "answer": text,
+        "audio": audio_b64,
+        "audio_mime": "audio/wav",
+        "chapter": chapter.to_meta() if chapter else None,
+        "timings": timings,
+        "mock": False,
+    }
+
+
+@app.post("/api/ask")
+async def ask(
+    audio: UploadFile | None = File(default=None),
+    text: str | None = Form(default=None),
+    language: str = Form(default="te-IN"),
+    session_id: str | None = Form(default=None),
+    chapter_id: str | None = Form(default=None),
+    speak: bool = Form(default=True),
+):
+    """Voice in, voice out. Audio is optional so the same route serves typing."""
+    session = get_session(session_id, language)
+    timings: dict[str, float] = {}
+    started = time.perf_counter()
+    question = (text or "").strip()
+
+    if settings.mock or client is None:
+        transcript = question or mock.mock_transcript(session.language)
+        answer = mock.mock_answer(transcript, session.language, store.get(chapter_id).title if store.get(chapter_id) else None)
+        return {
+            "session_id": session.id,
+            "language": session.language,
+            "transcript": transcript,
+            "answer": answer,
+            "audio": base64.b64encode(mock.silent_wav()).decode("ascii") if speak else None,
+            "audio_mime": "audio/wav",
+            "chapter": store.get(chapter_id).to_meta() if store.get(chapter_id) else None,
+            "timings": {"total_ms": round((time.perf_counter() - started) * 1000)},
+            "mock": True,
+            "notice": "Demo mode: no Sarvam call was made.",
+        }
+
+    if audio is not None and audio.filename:
+        blob = await audio.read()
+        if blob:
+            try:
+                stt = await client.transcribe(
+                    blob,
+                    filename=audio.filename or "clip.webm",
+                    content_type=audio.content_type or "audio/webm",
+                    language_code=session.language,
+                    model=settings.stt_model,
+                )
+            except SarvamError as exc:
+                return _error_response(exc)
+            timings["stt_ms"] = round((time.perf_counter() - started) * 1000)
+            question = (stt["transcript"] or "").strip() or question
+            if stt.get("language_code") in LANGUAGE_NAMES:
+                session.language = stt["language_code"]
+
+    if not question:
+        raise HTTPException(status_code=422, detail="No speech recognised. Try again a little closer to the mic.")
+
+    try:
+        result = await answer_question(session=session, question=question, chapter_id=chapter_id, speak=speak)
+    except SarvamError as exc:
+        return _error_response(exc)
+
+    result["transcript"] = question
+    result["timings"] = {**timings, **result["timings"]}
+    result["timings"]["total_ms"] = round((time.perf_counter() - started) * 1000)
+    return result
+
+
+class TextAsk(BaseModel):
+    question: str
+    language: str = "te-IN"
+    session_id: str | None = None
+    chapter_id: str | None = None
+    speak: bool = True
+
+
+@app.post("/api/ask-text")
+async def ask_text(body: TextAsk):
+    session = get_session(body.session_id, body.language)
+    if settings.mock or client is None:
+        chapter = store.get(body.chapter_id)
+        return {
+            "session_id": session.id,
+            "language": session.language,
+            "transcript": body.question,
+            "answer": mock.mock_answer(body.question, session.language, chapter.title if chapter else None),
+            "audio": base64.b64encode(mock.silent_wav()).decode("ascii") if body.speak else None,
+            "audio_mime": "audio/wav",
+            "chapter": chapter.to_meta() if chapter else None,
+            "timings": {},
+            "mock": True,
+            "notice": "Demo mode: no Sarvam call was made.",
+        }
+    try:
+        result = await answer_question(
+            session=session, question=body.question, chapter_id=body.chapter_id, speak=body.speak
+        )
+    except SarvamError as exc:
+        return _error_response(exc)
+    result["transcript"] = body.question
+    return result
+
+
+@app.post("/api/chapter")
+async def upload_chapter(
+    file: UploadFile = File(...),
+    language: str = Form(default="te-IN"),
+    title: str | None = Form(default=None),
+):
+    """Parse a chapter PDF with Sarvam Vision and store it for teaching."""
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(status_code=415, detail="Upload a PDF chapter.")
+    blob = await file.read()
+    if not blob:
+        raise HTTPException(status_code=422, detail="The file is empty.")
+    if len(blob) > 40 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Keep the PDF under 40 MB (20 pages per job).")
+
+    if settings.mock or client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Demo mode cannot parse a PDF. Add Sarvam credits and restart to use Document AI.",
+        )
+
+    try:
+        parsed = await client.parse_pdf(blob, filename=file.filename, language=language, model=settings.docai_model)
+    except SarvamError as exc:
+        return _error_response(exc)
+
+    if not parsed["text"].strip():
+        raise HTTPException(status_code=422, detail="Document AI read the PDF but found no text.")
+
+    chapter = store.add(
+        title=(title or Path(file.filename).stem).strip(),
+        text=parsed["text"],
+        language=language,
+        source=file.filename,
+        pages=parsed["pages"],
+    )
+    return {"chapter": chapter.to_meta(), "job_id": parsed["job_id"]}
+
+
+@app.get("/api/chapters")
+async def list_chapters():
+    return {"chapters": store.list()}
+
+
+@app.delete("/api/chapter/{chapter_id}")
+async def delete_chapter(chapter_id: str):
+    if not store.delete(chapter_id):
+        raise HTTPException(status_code=404, detail="No such chapter")
+    return {"deleted": chapter_id}
+
+
+@app.get("/api/health")
+async def health():
+    return {
+        "ok": True,
+        "mock": settings.mock or client is None,
+        "key_present": bool(settings.api_key),
+        "models": {
+            "speech_to_text": settings.stt_model,
+            "chat": settings.llm_model,
+            "text_to_speech": settings.tts_model,
+            "document_ai": settings.docai_model,
+        },
+        "voices": settings.voices,
+        "chapters": len(store.list()),
+    }
+
+
+@app.get("/")
+async def index():
+    return FileResponse(STATIC / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
