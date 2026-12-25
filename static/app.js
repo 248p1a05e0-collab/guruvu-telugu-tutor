@@ -1,0 +1,296 @@
+// Guruvu front end: record, ask, hear the answer.
+const state = {
+  lang: "te-IN",
+  sessionId: null,
+  chapterId: null,
+  recorder: null,
+  chunks: [],
+  audio: null,
+};
+
+const $ = (id) => document.getElementById(id);
+const mic = $("mic");
+const micHint = $("micHint");
+const banner = $("banner");
+const thinking = $("thinking");
+const answerCard = $("answerCard");
+const answerText = $("answerText");
+const transcript = $("transcript");
+const transcriptText = $("transcriptText");
+const timings = $("timings");
+const audioBar = $("audioBar");
+const player = new Audio();
+
+function showBanner(message, isError = false) {
+  banner.textContent = message;
+  banner.classList.toggle("error", isError);
+  banner.classList.remove("hidden");
+}
+function hideBanner() {
+  banner.classList.add("hidden");
+}
+
+async function health() {
+  try {
+    const res = await fetch("/api/health");
+    const data = await res.json();
+    if (data.mock) {
+      $("mode").textContent = "demo mode · no Sarvam calls";
+      showBanner(
+        "Demo mode: the page runs without Sarvam. Add a key with credits in .env and restart for the real voice loop."
+      );
+    } else {
+      $("mode").textContent = `${data.models.chat} · ${data.models.text_to_speech} · ${data.models.speech_to_text}`;
+    }
+  } catch {
+    $("mode").textContent = "server not reachable";
+  }
+}
+
+function playAudio(base64) {
+  if (!base64) return;
+  const bytes = atob(base64);
+  const buffer = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) buffer[i] = bytes.charCodeAt(i);
+  const blob = new Blob([buffer], { type: "audio/wav" });
+  state.audio = URL.createObjectURL(blob);
+  player.src = state.audio;
+  player.play().catch(() => {});
+}
+
+player.addEventListener("play", () => audioBar.classList.add("playing"));
+player.addEventListener("ended", () => audioBar.classList.remove("playing"));
+player.addEventListener("pause", () => audioBar.classList.remove("playing"));
+
+function hideSamples() {
+  $("samples").classList.add("hidden");
+}
+
+function renderResult(data) {
+  hideSamples();
+  if (data.transcript) {
+    transcriptText.textContent = data.transcript;
+    transcript.classList.remove("hidden");
+  }
+  answerText.textContent = data.answer || "";
+  answerCard.classList.remove("hidden");
+  const parts = [];
+  if (data.timings?.stt_ms) parts.push(`heard in ${(data.timings.stt_ms / 1000).toFixed(1)}s`);
+  if (data.timings?.llm_ms) parts.push(`thought ${(data.timings.llm_ms / 1000).toFixed(1)}s`);
+  if (data.timings?.tts_ms) parts.push(`spoke in ${(data.timings.tts_ms / 1000).toFixed(1)}s`);
+  timings.textContent = parts.join(" · ");
+  if (data.chapter) {
+    $("chapterStatus").textContent = `Teaching from “${data.chapter.title}”`;
+    $("chapterStatus").classList.remove("hidden");
+  }
+  playAudio(data.audio);
+}
+
+async function handleError(res) {
+  let payload = {};
+  try {
+    payload = await res.json();
+  } catch {}
+  if (res.status === 402) {
+    showBanner(payload.message || "No Sarvam credits on this key.", true);
+  } else {
+    const detail = payload.detail || payload.message || payload.sarvam?.message || `Request failed (${res.status})`;
+    showBanner(detail, true);
+  }
+}
+
+async function askWithAudio(blob) {
+  const form = new FormData();
+  form.append("audio", blob, "clip.webm");
+  form.append("language", state.lang);
+  if (state.sessionId) form.append("session_id", state.sessionId);
+  if (state.chapterId) form.append("chapter_id", state.chapterId);
+
+  thinking.classList.remove("hidden");
+  try {
+    const res = await fetch("/api/ask", { method: "POST", body: form });
+    if (!res.ok) return handleError(res);
+    const data = await res.json();
+    state.sessionId = data.session_id;
+    renderResult(data);
+  } catch (err) {
+    showBanner("Could not reach the tutor. Is the server running?", true);
+  } finally {
+    thinking.classList.add("hidden");
+  }
+}
+
+async function askWithText(question) {
+  thinking.classList.remove("hidden");
+  try {
+    const res = await fetch("/api/ask-text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        question,
+        language: state.lang,
+        session_id: state.sessionId,
+        chapter_id: state.chapterId,
+      }),
+    });
+    if (!res.ok) return handleError(res);
+    const data = await res.json();
+    state.sessionId = data.session_id;
+    renderResult(data);
+  } catch {
+    showBanner("Could not reach the tutor. Is the server running?", true);
+  } finally {
+    thinking.classList.add("hidden");
+  }
+}
+
+async function startRecording() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    showBanner("This browser cannot record audio. Use Chrome or Edge, or type the question.", true);
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+    state.recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    state.chunks = [];
+    state.recorder.ondataavailable = (event) => event.data.size && state.chunks.push(event.data);
+    state.recorder.onstop = async () => {
+      stream.getTracks().forEach((track) => track.stop());
+      const blob = new Blob(state.chunks, { type: "audio/webm" });
+      mic.classList.remove("recording", "busy");
+      micHint.textContent = "Tap to speak";
+      if (blob.size > 1000) {
+        mic.classList.add("busy");
+        await askWithAudio(blob);
+        mic.classList.remove("busy");
+      } else {
+        showBanner("That was too short. Hold the button and speak.", true);
+      }
+    };
+    state.recorder.start();
+    mic.classList.add("recording");
+    micHint.textContent = "Listening… tap to stop";
+    hideBanner();
+  } catch (err) {
+    showBanner("Microphone permission is needed. Allow it, or type the question.", true);
+  }
+}
+
+mic.addEventListener("click", () => {
+  if (state.recorder && state.recorder.state === "recording") {
+    state.recorder.stop();
+  } else {
+    startRecording();
+  }
+});
+
+$("typeForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = $("question");
+  const question = input.value.trim();
+  if (!question) return;
+  input.value = "";
+  askWithText(question);
+});
+
+$("replay").addEventListener("click", () => {
+  if (state.audio) {
+    player.currentTime = 0;
+    player.play().catch(() => {});
+  }
+});
+
+document.querySelectorAll("#samples button").forEach((chip) => {
+  chip.addEventListener("click", () => askWithText(chip.dataset.q));
+});
+
+document.querySelectorAll(".lang").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll(".lang").forEach((b) => b.classList.remove("active"));
+    button.classList.add("active");
+    state.lang = button.dataset.lang;
+    state.sessionId = null;
+    hideBanner();
+  });
+});
+
+async function uploadChapter(file) {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("language", state.lang);
+  const status = $("chapterStatus");
+  status.textContent = "Sarvam Vision is reading the chapter… this can take a minute.";
+  status.classList.remove("hidden");
+  try {
+    const res = await fetch("/api/chapter", { method: "POST", body: form });
+    if (!res.ok) {
+      await handleError(res);
+      status.classList.add("hidden");
+      return;
+    }
+    const data = await res.json();
+    state.chapterId = data.chapter.id;
+    const passages = data.chapter.chunks === 1 ? "1 passage" : `${data.chapter.chunks} passages`;
+  status.textContent = `Loaded “${data.chapter.title}” · ${data.chapter.pages} pages · ${passages}`;
+    await loadChapters();
+  } catch {
+    showBanner("Upload failed. Is the server running?", true);
+    status.classList.add("hidden");
+  }
+}
+
+async function loadChapters() {
+  const res = await fetch("/api/chapters");
+  const data = await res.json();
+  const list = $("chapterList");
+  list.innerHTML = "";
+  data.chapters.forEach((chapter) => {
+    const li = document.createElement("li");
+    if (chapter.id === state.chapterId) li.classList.add("active");
+    const passages = chapter.chunks === 1 ? "1 passage" : `${chapter.chunks} passages`;
+    li.innerHTML = `<div><div>${chapter.title}</div><div class="meta">${chapter.pages} pages · ${passages}</div></div>`;
+    const remove = document.createElement("button");
+    remove.textContent = "×";
+    remove.title = "Remove chapter";
+    remove.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      await fetch(`/api/chapter/${chapter.id}`, { method: "DELETE" });
+      if (state.chapterId === chapter.id) state.chapterId = null;
+      await loadChapters();
+    });
+    li.appendChild(remove);
+    li.addEventListener("click", () => {
+      state.chapterId = chapter.id;
+      $("chapterStatus").textContent = `Teaching from “${chapter.title}”`;
+      $("chapterStatus").classList.remove("hidden");
+      loadChapters();
+    });
+    list.appendChild(li);
+  });
+}
+
+const drop = $("drop");
+$("pdf").addEventListener("change", (event) => {
+  if (event.target.files[0]) uploadChapter(event.target.files[0]);
+});
+["dragover", "dragleave", "drop"].forEach((name) => {
+  drop.addEventListener(name, (event) => {
+    event.preventDefault();
+    drop.classList.toggle("over", name === "dragover");
+    if (name === "drop" && event.dataTransfer.files[0]) uploadChapter(event.dataTransfer.files[0]);
+  });
+});
+
+health();
+loadChapters();
+
+// ?demo=1 opens a worked example, handy for a screen recording or a judge.
+if (new URLSearchParams(location.search).get("demo") === "1") {
+  const samples = {
+    "te-IN": "ఫోటోసింథసిస్ అంటే ఏమిటి?",
+    "hi-IN": "प्रकाश संश्लेषण क्या है?",
+    "en-IN": "What is photosynthesis?",
+  };
+  setTimeout(() => askWithText(samples[state.lang] || samples["te-IN"]), 400);
+}

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="te">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Guruvu · గురువు · Telugu voice tutor</title>
+<link rel="stylesheet" href="/static/styles.css" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>గు</text></svg>" />
+</head>
+<body>
+<div class="glow glow-a"></div>
+<div class="glow glow-b"></div>
+<div class="watermark" aria-hidden="true">గురువు</div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="mark">గు</div>
+    <div>
+      <h1>Guruvu</h1>
+      <p>Ask by voice. Learn in your language.</p>
+    </div>
+  </div>
+  <div class="lang-switch" role="group" aria-label="Lesson language">
+    <button class="lang active" data-lang="te-IN">తెలుగు</button>
+    <button class="lang" data-lang="hi-IN">हिन्दी</button>
+    <button class="lang" data-lang="en-IN">English</button>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden" role="status"></div>
+
+<main class="layout">
+  <section class="panel talk">
+    <div class="mic-wrap">
+      <button id="mic" class="mic" aria-label="Hold a conversation: tap to speak">
+        <span class="ring"></span>
+        <span class="ring ring-2"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 1 0-7 0v5A3.5 3.5 0 0 0 12 15Zm6-3.5a6 6 0 0 1-5 5.92V20h2.5a1 1 0 1 1 0 2h-7a1 1 0 1 1 0-2H11v-2.58a6 6 0 0 1-5-5.92 1 1 0 1 1 2 0 4 4 0 0 0 8 0 1 1 0 1 1 2 0Z"/></svg>
+      </button>
+      <p id="micHint" class="mic-hint">Tap to speak</p>
+    </div>
+
+    <form id="typeForm" class="typebar" autocomplete="off">
+      <input id="question" type="text" placeholder="…or type your question" />
+      <button type="submit">Ask</button>
+    </form>
+
+    <div id="samples" class="samples">
+      <button data-q="ఫోటోసింథసిస్ అంటే ఏమిటి?">ఫోటోసింథసిస్ అంటే ఏమిటి?</button>
+      <button data-q="కణం అంటే ఏమిటి?">కణం అంటే ఏమిటి?</button>
+      <button data-q="Explain fractions with a simple example">Explain fractions</button>
+    </div>
+
+    <div id="transcript" class="transcript hidden">
+      <span class="label">You said</span>
+      <p id="transcriptText"></p>
+    </div>
+
+    <article id="answerCard" class="answer hidden">
+      <div class="answer-head">
+        <span class="label">Guruvu</span>
+        <div class="answer-actions">
+          <button id="replay" class="ghost" title="Play again">Replay</button>
+          <span id="timings" class="timings"></span>
+        </div>
+      </div>
+      <p id="answerText" class="answer-text"></p>
+      <div id="audioBar" class="audio-bar"><span></span><span></span><span></span><span></span><span></span></div>
+    </article>
+
+    <div id="thinking" class="thinking hidden"><span></span><span></span><span></span> thinking</div>
+  </section>
+
+  <aside class="panel chapter">
+    <div class="panel-head">
+      <h2>Chapter</h2>
+      <span class="hint">optional</span>
+    </div>
+    <label id="drop" class="drop">
+      <input id="pdf" type="file" accept="application/pdf" hidden />
+      <strong>Drop a chapter PDF</strong>
+      <span>Sarvam Vision reads it, then Guruvu teaches from it</span>
+    </label>
+    <div id="chapterStatus" class="chapter-status hidden"></div>
+    <ul id="chapterList" class="chapter-list"></ul>
+
+    <div class="panel-head models">
+      <h2>Built on</h2>
+    </div>
+    <ul class="stack">
+      <li><b>Saaras v4</b><span>speech in</span></li>
+      <li><b>Sarvam 105B</b><span>the tutor</span></li>
+      <li><b>Bulbul v4 Flash</b><span>speech out</span></li>
+      <li><b>Sarvam Vision</b><span>document AI</span></li>
+    </ul>
+  </aside>
+</main>
+
+<footer class="footer">
+  <span id="mode">checking…</span>
+  <span class="dot">·</span>
+  <span>Guruvu · Sarvam Year-End Hackathon · Track 4, Learn a New Skill</span>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
