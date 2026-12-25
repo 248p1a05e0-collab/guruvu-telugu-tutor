@@ -1,0 +1,7 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+data/chapters/*
+!data/chapters/.gitkeep
+.DS_Store
