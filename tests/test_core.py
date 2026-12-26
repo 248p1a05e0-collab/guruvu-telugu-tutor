@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app import mock  # noqa: E402
 from app.chapters import Chapter, chunk_text  # noqa: E402
 from app.sarvam import _join_wavs, _split_text  # noqa: E402
 from app.tutor import build_messages  # noqa: E402
@@ -30,6 +31,17 @@ CHAPTER = """
 
 శ్వాసక్రియలో గ్లూకోజ్ విచ్ఛిన్నమై శక్తి విడుదల అవుతుంది. ఇది మైటోకాండ్రియాలో జరుగుతుంది.
 """
+
+
+def test_offline_demo_uses_saved_audio_only_for_the_sample_question() -> None:
+    sample = mock.demo_response(mock.DEMO_QUESTION, "te-IN")
+    assert sample["answer"] == mock.DEMO_ANSWER
+    assert sample["audio"].startswith(b"RIFF")
+    assert "No Sarvam API call was made" in sample["notice"]
+
+    other = mock.demo_response("What is a fraction?", "en-IN")
+    assert other["audio"] is None
+    assert "no Sarvam call was made" in other["notice"]
 
 
 def test_chunking_keeps_paragraphs() -> None:
