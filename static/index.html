@@ -27,7 +27,7 @@
   </div>
 </header>
 
-<div id="banner" class="banner hidden" role="status"></div>
+<div id="banner" class="banner hidden" role="status" aria-live="polite"></div>
 
 <main class="layout">
   <section class="panel talk">
@@ -41,7 +41,7 @@
     </div>
 
     <form id="typeForm" class="typebar" autocomplete="off">
-      <input id="question" type="text" placeholder="…or type your question" />
+      <input id="question" type="text" placeholder="…or type your question" aria-label="Type your question" />
       <button type="submit">Ask</button>
     </form>
 
@@ -85,7 +85,7 @@
     <ul id="chapterList" class="chapter-list"></ul>
 
     <div class="panel-head models">
-      <h2>Built on</h2>
+      <h2>Live Sarvam models</h2>
     </div>
     <ul class="stack">
       <li><b>Saaras v4</b><span>speech in</span></li>

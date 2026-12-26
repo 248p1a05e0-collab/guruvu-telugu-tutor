@@ -97,6 +97,7 @@ body {
 .mic.recording .ring { animation: pulse 1.6s ease-out infinite; opacity: 1; }
 .mic.recording .ring-2 { animation-delay: .5s; }
 .mic.busy { filter: saturate(.6); cursor: progress; }
+.mic:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
 @keyframes pulse { 0% { transform: scale(1); opacity: .8; } 100% { transform: scale(1.55); opacity: 0; } }
 .mic-hint { margin: 0; font-size: 14px; color: var(--muted); }
 
@@ -158,6 +159,8 @@ body {
   transition: .2s;
 }
 .drop:hover, .drop.over { background: rgba(124,108,255,.12); border-color: var(--accent); }
+.drop.disabled { cursor: not-allowed; border-style: solid; opacity: .72; }
+.drop.disabled:hover { background: rgba(124,108,255,.05); border-color: rgba(124,108,255,.45); }
 .drop strong { font-size: 15px; }
 .drop span { font-size: 13px; color: var(--muted); }
 
