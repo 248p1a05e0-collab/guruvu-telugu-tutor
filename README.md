@@ -1,132 +1,86 @@
-# గురువు Guruvu — a Telugu-first voice tutor
+# గురువు Guruvu
 
-Ask a question out loud. Guruvu answers out loud, in Telugu, Hindi or English.
-Drop in a chapter PDF and it teaches from that chapter instead of from general knowledge.
+A Telugu-first voice tutor for students. Ask a question in your language and, in live mode, Guruvu transcribes it, explains it, then speaks the answer. Upload a chapter PDF and it can answer from that chapter.
 
-Built for the **Sarvam Year-End Hackathon**, Track 4 — *Learn a New Skill*.
+**Public demo:** https://guruvu-telugu-tutor.onrender.com
 
-![Guruvu home](docs/screen-home.png)
+The public instance runs without an API key. Tap the Telugu photosynthesis sample to hear a saved Bulbul recording from an earlier real Sarvam run. That sample does not make a new API call. Other typed questions return an offline text-only demo answer. The microphone and chapter parser are disabled in offline mode so the demo does not imply those live services ran.
 
-## Why this project
+![Offline demo answer and the four Sarvam models used in live mode](docs/screen-demo.png)
 
-Most Indian students study in a language they do not think in. A textbook explains in English,
-the lecture is in Telugu, and the doubt is in the student's head at 11 pm with nobody to ask.
-Guruvu is the teacher who is always there, speaks the student's language, and stays on the chapter
-they actually have to pass.
+## Why Guruvu
 
-Telugu first, on purpose. Almost nobody builds deep Telugu voice apps, and Sarvam's models are the
-ones that handle it properly.
+Many Indian students read textbooks in English, discuss lessons in Telugu, and have no one to ask when they get stuck. Guruvu is a tutor that can speak the student's language and, in live mode, stay grounded in the chapter they are studying.
 
-## Four Sarvam products in one loop
+## Live-mode pipeline
 
-| Product | Model | Where it is used |
+| Sarvam product | Model | Role |
 | --- | --- | --- |
-| Speech to text | `saaras:v4` | `app/sarvam.py::transcribe` — the student's spoken question becomes text |
-| Chat completions | `sarvam-105b-conversations` | `app/sarvam.py::chat` — the tutor's answer, written to be spoken |
-| Text to speech | `bulbul:v4-flash` | `app/sarvam.py::speak` — the answer becomes Telugu audio |
-| Document AI (Parse) | `sarvam-vision-v1` | `app/sarvam.py::parse_pdf` — the chapter PDF becomes teachable text |
+| Speech to text | `saaras:v4` | Transcribes a spoken question |
+| Chat completions | `sarvam-105b-conversations` | Writes a short, spoken-style explanation |
+| Text to speech | `bulbul:v4-flash` | Speaks the answer |
+| Document AI | `sarvam-vision-v1` | Parses an uploaded chapter PDF |
 
-A single turn: **voice → Saaras v4 → chapter lookup → Sarvam 105B → Bulbul v4 Flash → voice.**
+For a voice question, the path is Saaras v4 → chapter lookup (if a chapter is loaded) → Sarvam 105B → Bulbul v4 Flash. PDF parsing uses Sarvam Vision. The page shows these models in both modes, but the offline demo makes no Sarvam calls.
 
-## Run it
+## Run locally
+
+Requirements: Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/248p1a05e0-collab/guruvu-telugu-tutor.git
 cd guruvu-telugu-tutor
-./run.sh                      # creates .venv, installs, starts on http://127.0.0.1:8000
+SARVAM_MOCK=1 bash run.sh
 ```
 
-The first run writes `.env` and stops. Put your key in it and run `./run.sh` again:
+This starts the keyless offline demo at `http://127.0.0.1:8000`. Try the Telugu photosynthesis sample for the saved audio. Other typed questions show clearly labeled demo text.
 
-```
-SARVAM_API_KEY=sk_...
-```
-
-Then open **http://127.0.0.1:8000** in Chrome or Edge, allow the microphone, and tap the big button.
-
-No key yet? `SARVAM_MOCK=1 ./run.sh` runs the whole page without calling Sarvam. It is clearly
-labelled demo mode and never pretends to be a real answer.
-
-### Try it without a microphone
-
-Type the question instead of speaking — same pipeline minus Saaras. `http://127.0.0.1:8000/?demo=1`
-opens a worked example.
+For live Sarvam calls, copy `.env.example` to `.env`, add your own API key locally, set `SARVAM_MOCK=0`, and run `bash run.sh`. Never commit `.env`. Microphone and PDF chapter parsing need live mode. The public Render instance does not store the API key.
 
 ## Chapter mode
 
-1. Drop a PDF chapter (up to 20 pages per Document AI job) on the right-hand panel.
-2. Sarvam Vision parses it into text with layout and reading order.
-3. Guruvu splits it into ~1400-character passages and keeps them with the session.
-4. Each question pulls the three best-matching passages, and the tutor is told to teach **only**
-   from them, and to say so when the chapter does not cover something.
+In live mode, upload a PDF chapter. Sarvam Vision extracts the text, Guruvu splits it into passages, and each question retrieves the closest passages. The tutor is instructed to answer from those passages and say when the chapter does not cover something. Retrieval is local TF-IDF-style word overlap; it does not use an embedding service or vector database.
 
-Retrieval is a small TF-IDF overlap score (`app/chapters.py`), so there is no embedding service,
-no vector database, and no second API bill. It runs in milliseconds on a laptop and works on Telugu
-because Telugu separates words with spaces like English does.
+## Screenshots and sample
 
-## Languages
+- [Offline demo with the saved voice answer](docs/screen-demo.png)
+- [Live-mode answer screen](docs/screen-answer.png)
+- [Responsive mobile layout](docs/screen-mobile.png)
+- [Home screen](docs/screen-home.png)
+- [Saved Telugu sample audio](docs/sample-answer.wav)
 
-Telugu, Hindi and English are switchable at any time; the voice changes with the language:
-
-| Language | Voice |
-| --- | --- |
-| `te-IN` | `kavitha_te_conversation` |
-| `hi-IN` | `aditya_hi_conversational` |
-| `en-IN` | `amelia_en_conversational` |
-
-Saaras returns the language it heard, so a Hindi question inside a Telugu session is answered in
-Hindi. The tutor prompt is written for speech: short sentences, no markdown, no bullets, one idea
-at a time, and it ends with a question that checks understanding.
-
-![Answer](docs/screen-answer.png)
-
-## Project layout
-
-```
-app/
-  main.py      FastAPI routes: /api/ask, /api/ask-text, /api/chapter, /api/health
-  sarvam.py    client for the four Sarvam APIs, with real error mapping
-  tutor.py     the teacher prompt and per-session memory
-  chapters.py  chunking, retrieval, on-disk chapter store
-  mock.py      offline stand-in, always labelled mock
-  config.py    settings from .env
-static/        the page: record, ask, play (no framework, no build step)
-tests/         core checks, plus a local stub of the Sarvam API
-scripts/       selftest.py - ping each endpoint once and print the truth
-```
+The bundled WAV is a real Bulbul answer generated in an earlier one-off Sarvam run. Its text is the response shown for the exact sample question. Playing it from the demo does not call Sarvam again.
 
 ## Checks
 
 ```bash
-python tests/test_core.py      # chunking, retrieval, prompts, audio joining
-python scripts/selftest.py     # one real call per endpoint, prints status codes
+python tests/test_core.py
 ```
 
-## What has actually been run
+These local checks cover chapter retrieval, tutor prompts, audio handling, and the offline sample path. They make no Sarvam API calls. `scripts/selftest.py` calls live endpoints and can consume credits; do not run it unless you intentionally want a live API check.
 
-Everything below was run on the real Sarvam API, not mocked:
+## Project layout
 
-- A spoken Telugu question went through the app's voice endpoint. Saaras v4 heard it exactly:
-  "ఫోటోసింథసిస్ అంటే ఏమిటి?" (what is photosynthesis).
-- Sarvam 105B answered in Telugu, three sentences, ending with a question that checks understanding.
-- Bulbul v4 Flash returned 27 seconds of Telugu audio. Transcribing that file back gives the same
-  words, so the audio really is the answer spoken. Listen: [docs/sample-answer.wav](docs/sample-answer.wav).
-- Timings for that turn: heard in 1.5s, thought 0.6s, spoke in 3.4s, 5.4s in total.
-- A Telugu chapter PDF was printed, uploaded, parsed by Sarvam Vision, and answered from: the reply
-  said "this chapter says respiration happens in the mitochondria", with nothing invented.
-- Speech to text, text to speech in all three languages, chat, and Document AI each accept the exact
-  payloads the app sends.
+```text
+app/
+  main.py      FastAPI routes and mode-aware responses
+  sarvam.py    Sarvam API client and error mapping
+  tutor.py     Teaching prompt and per-session history
+  chapters.py  PDF chapter chunking and local retrieval
+  mock.py      Honest keyless demo responses and saved sample audio
+static/        Responsive browser UI
+tests/        Local checks and an API stub
+ docs/         Screenshots and the saved audio sample
+```
 
-The one thing not yet proven is a human speaking into a real microphone on his laptop: the browser
-recording path is wired and the endpoint it calls is the one tested above, but the first live
-recording is his to do.
+## Known limits
 
-`scripts/selftest.py` re-runs the three cheap checks whenever the balance looks wrong.
+- The public instance is an offline demo. New questions do not use a Sarvam model there.
+- Microphone transcription and PDF parsing require an API key and credits in live mode.
+- The browser microphone path still needs a device-level check on the user's laptop.
 
-## Next commits
+## Possible next improvements
 
-- Real end-to-end recording once credits land (screenshot + audio sample in this README)
-- Streaming TTS over WebSocket so the first sentence plays while the rest is still generating
-- Barge-in: stop the answer when the student starts talking
-- Chapter library with subjects, so a student can keep a whole term's PDFs
-- A weekly recap the student can listen to on the way to college
+- Stream Bulbul audio so speech starts before the full answer is ready.
+- Let students keep a library of chapters by subject.
+- Add barge-in so a student can interrupt the answer.
