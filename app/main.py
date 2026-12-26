@@ -130,18 +130,19 @@ async def ask(
 
     if settings.mock or client is None:
         transcript = question or mock.mock_transcript(session.language)
-        answer = mock.mock_answer(transcript, session.language, store.get(chapter_id).title if store.get(chapter_id) else None)
+        chapter = store.get(chapter_id)
+        demo = mock.demo_response(transcript, session.language, chapter.title if chapter else None)
         return {
             "session_id": session.id,
             "language": session.language,
             "transcript": transcript,
-            "answer": answer,
-            "audio": base64.b64encode(mock.silent_wav()).decode("ascii") if speak else None,
+            "answer": demo["answer"],
+            "audio": base64.b64encode(demo["audio"]).decode("ascii") if speak and demo["audio"] else None,
             "audio_mime": "audio/wav",
-            "chapter": store.get(chapter_id).to_meta() if store.get(chapter_id) else None,
+            "chapter": chapter.to_meta() if chapter else None,
             "timings": {"total_ms": round((time.perf_counter() - started) * 1000)},
             "mock": True,
-            "notice": "Demo mode: no Sarvam call was made.",
+            "notice": demo["notice"],
         }
 
     if audio is not None and audio.filename:
@@ -189,17 +190,18 @@ async def ask_text(body: TextAsk):
     session = get_session(body.session_id, body.language)
     if settings.mock or client is None:
         chapter = store.get(body.chapter_id)
+        demo = mock.demo_response(body.question, session.language, chapter.title if chapter else None)
         return {
             "session_id": session.id,
             "language": session.language,
             "transcript": body.question,
-            "answer": mock.mock_answer(body.question, session.language, chapter.title if chapter else None),
-            "audio": base64.b64encode(mock.silent_wav()).decode("ascii") if body.speak else None,
+            "answer": demo["answer"],
+            "audio": base64.b64encode(demo["audio"]).decode("ascii") if body.speak and demo["audio"] else None,
             "audio_mime": "audio/wav",
             "chapter": chapter.to_meta() if chapter else None,
             "timings": {},
             "mock": True,
-            "notice": "Demo mode: no Sarvam call was made.",
+            "notice": demo["notice"],
         }
     try:
         result = await answer_question(
