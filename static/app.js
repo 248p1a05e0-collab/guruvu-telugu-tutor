@@ -34,20 +34,46 @@ async function health() {
   try {
     const res = await fetch("/api/health");
     const data = await res.json();
+    const drop = $("drop");
     if (data.mock) {
-      $("mode").textContent = "demo mode · no Sarvam calls";
+      $("mode").textContent = "offline demo · no Sarvam calls";
+      mic.disabled = true;
+      micHint.textContent = "Microphone needs a Sarvam key · type to try";
+      $("pdf").disabled = true;
+      drop.classList.add("disabled");
+      drop.setAttribute("aria-disabled", "true");
+      drop.querySelector("strong").textContent = "PDF parsing needs live mode";
+      drop.querySelector("span").textContent = "No file is sent in the offline demo.";
       showBanner(
-        "Demo mode: the page runs without Sarvam. Add a key with credits in .env and restart for the real voice loop."
+        "Offline demo: no Sarvam API calls. Tap the Telugu photosynthesis sample for saved Bulbul audio; other typed questions get text-only replies. Microphone and PDF parsing need a key."
       );
     } else {
       $("mode").textContent = `${data.models.chat} · ${data.models.text_to_speech} · ${data.models.speech_to_text}`;
+      mic.disabled = false;
+      micHint.textContent = "Tap to speak";
+      $("pdf").disabled = false;
+      drop.classList.remove("disabled");
+      drop.removeAttribute("aria-disabled");
+      drop.querySelector("strong").textContent = "Drop a chapter PDF";
+      drop.querySelector("span").textContent = "Sarvam Vision reads it, then Guruvu teaches from it";
+      hideBanner();
     }
   } catch {
     $("mode").textContent = "server not reachable";
   }
 }
 
+function clearAudio() {
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+  if (state.audio) URL.revokeObjectURL(state.audio);
+  state.audio = null;
+  audioBar.classList.remove("playing");
+}
+
 function playAudio(base64) {
+  clearAudio();
   if (!base64) return;
   const bytes = atob(base64);
   const buffer = new Uint8Array(bytes.length);
@@ -83,7 +109,16 @@ function renderResult(data) {
     $("chapterStatus").textContent = `Teaching from “${data.chapter.title}”`;
     $("chapterStatus").classList.remove("hidden");
   }
-  playAudio(data.audio);
+  if (data.audio) {
+    $("replay").classList.remove("hidden");
+    audioBar.classList.remove("hidden");
+    playAudio(data.audio);
+  } else {
+    clearAudio();
+    $("replay").classList.add("hidden");
+    audioBar.classList.add("hidden");
+  }
+  if (data.notice) showBanner(data.notice);
 }
 
 async function handleError(res) {
@@ -216,6 +251,10 @@ document.querySelectorAll(".lang").forEach((button) => {
 });
 
 async function uploadChapter(file) {
+  if ($("pdf").disabled) {
+    showBanner("PDF chapter parsing needs live mode. No file was sent.", true);
+    return;
+  }
   const form = new FormData();
   form.append("file", file);
   form.append("language", state.lang);
@@ -248,8 +287,15 @@ async function loadChapters() {
   data.chapters.forEach((chapter) => {
     const li = document.createElement("li");
     if (chapter.id === state.chapterId) li.classList.add("active");
+    const details = document.createElement("div");
+    const title = document.createElement("div");
+    title.textContent = chapter.title;
+    const meta = document.createElement("div");
     const passages = chapter.chunks === 1 ? "1 passage" : `${chapter.chunks} passages`;
-    li.innerHTML = `<div><div>${chapter.title}</div><div class="meta">${chapter.pages} pages · ${passages}</div></div>`;
+    meta.className = "meta";
+    meta.textContent = `${chapter.pages} pages · ${passages}`;
+    details.append(title, meta);
+    li.append(details);
     const remove = document.createElement("button");
     remove.textContent = "×";
     remove.title = "Remove chapter";
