@@ -69,6 +69,22 @@
     </article>
 
     <div id="thinking" class="thinking hidden"><span></span><span></span><span></span> thinking</div>
+
+    <article id="quizCard" class="quiz hidden" aria-live="polite">
+      <div class="answer-head">
+        <span class="label">Check yourself</span>
+        <span id="quizCount" class="timings"></span>
+      </div>
+      <p id="quizPrompt" class="quiz-prompt"></p>
+      <div id="quizOptions" class="quiz-options"></div>
+      <p id="quizWhy" class="quiz-why hidden"></p>
+      <div class="quiz-foot">
+        <span id="quizScore" class="quiz-score"></span>
+        <button id="quizNext" class="ghost hidden">Next question</button>
+        <button id="quizAgain" class="ghost hidden">Try again</button>
+        <button id="quizClose" class="ghost" title="Close the quiz">Close</button>
+      </div>
+    </article>
   </section>
 
   <aside class="panel chapter">
@@ -83,6 +99,16 @@
     </label>
     <div id="chapterStatus" class="chapter-status hidden"></div>
     <ul id="chapterList" class="chapter-list"></ul>
+
+    <div class="quiz-block">
+      <div class="panel-head">
+        <h2>Check yourself</h2>
+        <span class="hint">no credits used</span>
+      </div>
+      <p id="quizHint" class="quiz-hint">Guruvu asks four questions straight from the chapter. Nothing is generated, so the answers are always in the text.</p>
+      <button id="quizStart" class="quiz-start">Quiz me on this chapter</button>
+      <button id="sampleLoad" class="ghost sample-load">Load the sample Telugu chapter</button>
+    </div>
 
     <div class="panel-head models">
       <h2>Live Sarvam models</h2>

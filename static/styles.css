@@ -195,6 +195,40 @@ body {
 .samples button:hover { background: rgba(124,108,255,.18); border-color: rgba(124,108,255,.5); color: #fff; }
 .samples.hidden { display: none; }
 
+/* Check yourself: a quiz built from the loaded chapter */
+.quiz-block { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.quiz-hint { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.quiz-start {
+  border: 0; cursor: pointer; font: inherit; font-weight: 600; font-size: 14px;
+  padding: 11px 16px; border-radius: 12px; color: #04221f;
+  background: linear-gradient(140deg, var(--accent-2), #1d9e8f);
+}
+.quiz-start:hover { filter: brightness(1.08); }
+.sample-load { width: 100%; padding: 9px 14px; }
+
+.quiz {
+  width: 100%; max-width: 620px; border-radius: 18px; padding: 20px 22px;
+  background: linear-gradient(160deg, rgba(53,208,186,.12), rgba(124,108,255,.08));
+  border: 1px solid rgba(53,208,186,.3);
+}
+.quiz-prompt { margin: 14px 0 0; font-size: clamp(16px, 2vw, 19px); line-height: 1.75; }
+.quiz-options { display: grid; gap: 8px; margin-top: 14px; }
+.quiz-options .opt {
+  text-align: left; font: inherit; font-size: 15px; padding: 11px 14px; border-radius: 12px;
+  background: rgba(255,255,255,.05); color: var(--ink); border: 1px solid var(--line); cursor: pointer;
+  transition: .15s;
+}
+.quiz-options .opt:hover:not(:disabled) { background: rgba(124,108,255,.18); border-color: rgba(124,108,255,.5); }
+.quiz-options .opt:disabled { cursor: default; }
+.quiz-options .opt.correct { background: rgba(53,208,186,.2); border-color: var(--accent-2); color: #d8fff8; }
+.quiz-options .opt.wrong { background: rgba(255,107,129,.16); border-color: rgba(255,107,129,.6); color: #ffd6dc; }
+.quiz-why {
+  margin: 12px 0 0; font-size: 13.5px; line-height: 1.7; color: #cfd6ff;
+  border-left: 2px solid rgba(53,208,186,.5); padding-left: 10px;
+}
+.quiz-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.quiz-score { font-size: 13px; color: var(--accent-2); font-variant-numeric: tabular-nums; }
+
 @media (max-width: 620px) {
   .brand p { display: none; }
   .lang { padding: 7px 11px; font-size: 13px; }

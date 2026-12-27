@@ -106,6 +106,90 @@ def test_wav_join() -> None:
         assert abs(w.getnframes() - 8000) < 10, w.getnframes()
 
 
+def test_quiz_comes_from_the_chapter() -> None:
+    from app.quiz import BLANK, build_quiz, grade
+    from app.sample_chapter import SAMPLE_TEXT
+
+    chapter = Chapter(
+        id="quiz1",
+        title="Sample",
+        text=SAMPLE_TEXT,
+        chunks=chunk_text(SAMPLE_TEXT),
+        language="te-IN",
+        source="test",
+        pages=2,
+    )
+    questions = build_quiz(chapter, count=4)
+    assert len(questions) == 4, questions
+    for question in questions:
+        assert BLANK in question.prompt
+        assert len(question.options) == 4
+        assert len(set(question.options)) == 4
+        assert question.options[question.answer_index] in question.source
+        # putting the answer back must give the chapter sentence exactly
+        assert question.prompt.replace(BLANK, question.options[question.answer_index]) == question.source
+        assert "answer_index" not in question.public()
+
+    perfect = grade(questions, {q.id: q.answer_index for q in questions})
+    assert perfect["score"] == 4 and perfect["verdict"] == "perfect"
+
+    wrong = grade(questions, {q.id: (q.answer_index + 1) % 4 for q in questions})
+    assert wrong["score"] == 0 and wrong["verdict"] == "again"
+
+    # same seed, same quiz
+    first = build_quiz(chapter, count=4, seed=7)
+    second = build_quiz(chapter, count=4, seed=7)
+    assert [q.prompt for q in first] == [q.prompt for q in second]
+
+
+def test_quiz_refuses_a_chapter_with_nothing_to_ask() -> None:
+    from app.quiz import build_quiz
+
+    tiny = Chapter(id="tiny", title="Tiny", text="కణం.", chunks=["కణం."], language="te-IN", source="test", pages=1)
+    assert build_quiz(tiny, count=4) == []
+
+
+def test_sample_chapter_and_quiz_over_http() -> None:
+    import os
+    import tempfile
+
+    from fastapi.testclient import TestClient
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["GURUVU_DATA_DIR"] = tmp
+        os.environ["SARVAM_MOCK"] = "1"
+        from app.main import app  # noqa: E402  (imported after the env is set)
+
+        with TestClient(app) as client:
+            health = client.get("/api/health")
+            assert health.status_code == 200
+            assert health.json()["ok"] is True
+
+            sample = client.post("/api/chapter/sample")
+            assert sample.status_code == 200, sample.text
+            chapter_id = sample.json()["chapter"]["id"]
+
+            # loading it twice must not make a second copy
+            assert client.post("/api/chapter/sample").json()["created"] is False
+
+            quiz = client.post("/api/quiz", json={"chapter_id": chapter_id, "count": 4})
+            assert quiz.status_code == 200, quiz.text
+            body = quiz.json()
+            assert body["count"] == 4
+            for question in body["questions"]:
+                assert "_____" in question["prompt"]
+                assert len(question["options"]) == 4
+                assert "answer_index" not in question
+
+            empty = client.post("/api/quiz/grade", json={"quiz_id": body["quiz_id"], "answers": {}})
+            assert empty.status_code == 200
+            assert empty.json()["score"] == 0
+            assert len(empty.json()["results"]) == 4
+
+            missing = client.post("/api/quiz", json={"chapter_id": "nope", "count": 4})
+            assert missing.status_code == 404
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for test in tests:

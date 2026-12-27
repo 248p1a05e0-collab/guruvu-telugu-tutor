@@ -19,6 +19,8 @@ from pydantic import BaseModel
 from . import mock
 from .chapters import ChapterStore
 from .config import ROOT, settings
+from .quiz import build_quiz, grade as grade_quiz
+from .sample_chapter import SAMPLE_PAGES, SAMPLE_SOURCE, SAMPLE_TEXT, SAMPLE_TITLE
 from .sarvam import CreditsExhausted, SarvamClient, SarvamError
 from .tutor import LANGUAGE_NAMES, Session, build_messages
 
@@ -26,6 +28,7 @@ STATIC = ROOT / "static"
 
 store = ChapterStore(settings.data_dir)
 sessions: dict[str, Session] = {}
+quizzes: dict[str, dict] = {}
 client: SarvamClient | None = None
 
 
@@ -257,6 +260,70 @@ async def list_chapters():
     return {"chapters": store.list()}
 
 
+class QuizRequest(BaseModel):
+    chapter_id: str
+    count: int = 4
+    seed: int | None = None
+
+
+class QuizAnswers(BaseModel):
+    quiz_id: str
+    answers: dict[str, int] = {}
+
+
+@app.post("/api/chapter/sample")
+async def load_sample_chapter():
+    """Load the built in Telugu chapter so the tutor works with no PDF and no key."""
+    for meta in store.list():
+        if meta.get("source") == SAMPLE_SOURCE:
+            return {"chapter": meta, "created": False}
+    chapter = store.add(
+        title=SAMPLE_TITLE,
+        text=SAMPLE_TEXT,
+        language="te-IN",
+        source=SAMPLE_SOURCE,
+        pages=SAMPLE_PAGES,
+    )
+    return {"chapter": chapter.to_meta(), "created": True}
+
+
+@app.post("/api/quiz")
+async def make_quiz(body: QuizRequest):
+    """Build a quiz from a chapter. No model call, so it costs no credits."""
+    chapter = store.get(body.chapter_id)
+    if chapter is None:
+        raise HTTPException(status_code=404, detail="Load a chapter first, then start the quiz.")
+    count = max(1, min(int(body.count or 4), 6))
+    questions = build_quiz(chapter, count=count, seed=body.seed)
+    if not questions:
+        raise HTTPException(
+            status_code=422,
+            detail="This chapter is too short to build a quiz. Upload a longer chapter.",
+        )
+    quiz_id = uuid.uuid4().hex[:12]
+    quizzes[quiz_id] = {"chapter": chapter.to_meta(), "questions": questions}
+    if len(quizzes) > 200:
+        for stale in list(quizzes)[:-200]:
+            quizzes.pop(stale, None)
+    return {
+        "quiz_id": quiz_id,
+        "chapter": chapter.to_meta(),
+        "count": len(questions),
+        "questions": [q.public() for q in questions],
+    }
+
+
+@app.post("/api/quiz/grade")
+async def check_quiz(body: QuizAnswers):
+    """Score the answers and quote the chapter line each one came from."""
+    entry = quizzes.get(body.quiz_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="That quiz has expired. Start a new one.")
+    result = grade_quiz(entry["questions"], body.answers)
+    result["chapter"] = entry["chapter"]
+    return result
+
+
 @app.delete("/api/chapter/{chapter_id}")
 async def delete_chapter(chapter_id: str):
     if not store.delete(chapter_id):
@@ -278,6 +345,7 @@ async def health():
         },
         "voices": settings.voices,
         "chapters": len(store.list()),
+        "features": ["voice_tutor", "chapter_grounding", "check_yourself_quiz", "sample_chapter"],
     }
 
 

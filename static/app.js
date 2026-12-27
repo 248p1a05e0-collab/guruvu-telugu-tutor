@@ -328,6 +328,151 @@ $("pdf").addEventListener("change", (event) => {
   });
 });
 
+// ---- Check yourself: a quiz built from the loaded chapter -------------------
+const quiz = { id: null, questions: [], index: 0, answers: {}, score: 0 };
+const quizCard = $("quizCard");
+
+function quizReset() {
+  quiz.id = null;
+  quiz.questions = [];
+  quiz.index = 0;
+  quiz.answers = {};
+  quiz.score = 0;
+  $("quizPrompt").textContent = "";
+  $("quizOptions").innerHTML = "";
+  $("quizWhy").classList.add("hidden");
+  $("quizNext").classList.add("hidden");
+  $("quizAgain").classList.add("hidden");
+  $("quizScore").textContent = "";
+  $("quizCount").textContent = "";
+}
+
+function closeQuiz() {
+  quizCard.classList.add("hidden");
+  quizReset();
+}
+
+async function startQuiz() {
+  if (!state.chapterId) {
+    showBanner("Load a chapter first, or tap the sample chapter button.", true);
+    return;
+  }
+  quizReset();
+  quizCard.classList.remove("hidden");
+  $("quizPrompt").textContent = "Building questions from the chapter…";
+  try {
+    const res = await fetch("/api/quiz", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chapter_id: state.chapterId, count: 4 }),
+    });
+    if (!res.ok) {
+      await handleError(res);
+      closeQuiz();
+      return;
+    }
+    const data = await res.json();
+    quiz.id = data.quiz_id;
+    quiz.questions = data.questions || [];
+    showQuestion();
+  } catch {
+    showBanner("Could not reach the tutor. Is the server running?", true);
+    closeQuiz();
+  }
+}
+
+function showQuestion() {
+  const question = quiz.questions[quiz.index];
+  if (!question) return;
+  $("quizCount").textContent = `Question ${quiz.index + 1} of ${quiz.questions.length}`;
+  $("quizPrompt").textContent = question.prompt;
+  $("quizWhy").classList.add("hidden");
+  $("quizNext").classList.add("hidden");
+  const box = $("quizOptions");
+  box.innerHTML = "";
+  question.options.forEach((option, index) => {
+    const button = document.createElement("button");
+    button.className = "opt";
+    button.textContent = option;
+    button.addEventListener("click", () => answerQuestion(index));
+    box.appendChild(button);
+  });
+}
+
+async function answerQuestion(choice) {
+  const question = quiz.questions[quiz.index];
+  if (quiz.answers[question.id] !== undefined) return;
+  quiz.answers[question.id] = choice;
+  const buttons = [...$("quizOptions").children];
+  buttons.forEach((button) => (button.disabled = true));
+  try {
+    const res = await fetch("/api/quiz/grade", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quiz_id: quiz.id, answers: quiz.answers }),
+    });
+    if (!res.ok) {
+      await handleError(res);
+      return;
+    }
+    const data = await res.json();
+    const result = data.results.find((row) => row.id === question.id);
+    buttons.forEach((button, index) => {
+      if (index === result.correct_index) button.classList.add("correct");
+      else if (index === choice) button.classList.add("wrong");
+    });
+    quiz.score = data.score;
+    $("quizWhy").textContent = result.correct
+      ? `Correct. ${result.source}`
+      : `Not quite. The chapter says: ${result.source}`;
+    $("quizWhy").classList.remove("hidden");
+    $("quizScore").textContent = `${quiz.score} / ${quiz.index + 1}`;
+    if (quiz.index + 1 < quiz.questions.length) {
+      $("quizNext").classList.remove("hidden");
+    } else {
+      finishQuiz();
+    }
+  } catch {
+    showBanner("Could not score that answer. Is the server running?", true);
+  }
+}
+
+function finishQuiz() {
+  const total = quiz.questions.length;
+  const line =
+    quiz.score === total ? "Perfect score." : quiz.score * 2 >= total ? "Good going." : "Worth another read of the chapter.";
+  $("quizScore").textContent = `${quiz.score} / ${total} · ${line}`;
+  $("quizAgain").classList.remove("hidden");
+}
+
+async function loadSampleChapter() {
+  try {
+    const res = await fetch("/api/chapter/sample", { method: "POST" });
+    if (!res.ok) {
+      await handleError(res);
+      return;
+    }
+    const data = await res.json();
+    state.chapterId = data.chapter.id;
+    $("chapterStatus").textContent = `Teaching from “${data.chapter.title}”`;
+    $("chapterStatus").classList.remove("hidden");
+    await loadChapters();
+    showBanner("Sample chapter loaded: ask a question, or take the quiz below.");
+    startQuiz();
+  } catch {
+    showBanner("Could not load the sample chapter. Is the server running?", true);
+  }
+}
+
+$("quizStart").addEventListener("click", startQuiz);
+$("quizClose").addEventListener("click", closeQuiz);
+$("quizAgain").addEventListener("click", startQuiz);
+$("quizNext").addEventListener("click", () => {
+  quiz.index += 1;
+  showQuestion();
+});
+$("sampleLoad").addEventListener("click", loadSampleChapter);
+
 health();
 loadChapters();
 
