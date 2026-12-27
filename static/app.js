@@ -8,6 +8,21 @@ const state = {
   audio: null,
 };
 
+// A shared live link carries its access key as ?key=...; keep it for the
+// session so every ask, upload and delete can present it.
+const accessKey = (() => {
+  const fromUrl = new URLSearchParams(location.search).get("key");
+  if (fromUrl) {
+    try { sessionStorage.setItem("guruvuKey", fromUrl); } catch {}
+    return fromUrl;
+  }
+  try { return sessionStorage.getItem("guruvuKey") || ""; } catch { return ""; }
+})();
+
+function keyHeaders(extra = {}) {
+  return accessKey ? { ...extra, "X-Guruvu-Key": accessKey } : extra;
+}
+
 const $ = (id) => document.getElementById(id);
 const mic = $("mic");
 const micHint = $("micHint");
@@ -48,6 +63,9 @@ async function health() {
         "Offline demo: no Sarvam API calls. Tap the Telugu photosynthesis sample for saved Bulbul audio; other typed questions get text-only replies. Microphone and PDF parsing need a key."
       );
     } else {
+      if (data.guard && data.guard.secret_set && !accessKey) {
+        showBanner("This live demo needs its access link. Open the link you were given, which carries the key.", true);
+      }
       $("mode").textContent = `${data.models.chat} · ${data.models.text_to_speech} · ${data.models.speech_to_text}`;
       mic.disabled = false;
       micHint.textContent = "Tap to speak";
@@ -143,7 +161,7 @@ async function askWithAudio(blob) {
 
   thinking.classList.remove("hidden");
   try {
-    const res = await fetch("/api/ask", { method: "POST", body: form });
+    const res = await fetch("/api/ask", { method: "POST", body: form, headers: keyHeaders() });
     if (!res.ok) return handleError(res);
     const data = await res.json();
     state.sessionId = data.session_id;
@@ -160,7 +178,7 @@ async function askWithText(question) {
   try {
     const res = await fetch("/api/ask-text", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: keyHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         question,
         language: state.lang,
@@ -262,7 +280,7 @@ async function uploadChapter(file) {
   status.textContent = "Sarvam Vision is reading the chapter… this can take a minute.";
   status.classList.remove("hidden");
   try {
-    const res = await fetch("/api/chapter", { method: "POST", body: form });
+    const res = await fetch("/api/chapter", { method: "POST", body: form, headers: keyHeaders() });
     if (!res.ok) {
       await handleError(res);
       status.classList.add("hidden");
@@ -301,7 +319,7 @@ async function loadChapters() {
     remove.title = "Remove chapter";
     remove.addEventListener("click", async (event) => {
       event.stopPropagation();
-      await fetch(`/api/chapter/${chapter.id}`, { method: "DELETE" });
+      await fetch(`/api/chapter/${chapter.id}`, { method: "DELETE", headers: keyHeaders() });
       if (state.chapterId === chapter.id) state.chapterId = null;
       await loadChapters();
     });

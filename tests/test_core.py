@@ -158,9 +158,13 @@ def test_sample_chapter_and_quiz_over_http() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["GURUVU_DATA_DIR"] = tmp
         os.environ["SARVAM_MOCK"] = "1"
-        from app.main import app  # noqa: E402  (imported after the env is set)
+        from app import main as app_main  # noqa: E402  (imported after the env is set)
 
-        with TestClient(app) as client:
+        app_main.settings.mock = True
+        app_main.client = None
+        app_main.store.directory.mkdir(parents=True, exist_ok=True)
+
+        with TestClient(app_main.app) as client:
             health = client.get("/api/health")
             assert health.status_code == 200
             assert health.json()["ok"] is True
@@ -188,6 +192,100 @@ def test_sample_chapter_and_quiz_over_http() -> None:
 
             missing = client.post("/api/quiz", json={"chapter_id": "nope", "count": 4})
             assert missing.status_code == 404
+
+
+def test_access_tokens_expire_and_cannot_be_forged() -> None:
+    from app.guard import mint_token, token_ok
+
+    secret = "test-key"
+    token = mint_token(secret, ttl_seconds=600, now=1000)
+    assert token_ok(secret, token, now=1100) is True
+    assert token_ok(secret, token, now=1700) is False
+    assert token_ok("other-key", token, now=1100) is False
+    assert token_ok(secret, token[:-1] + ("0" if token[-1] != "0" else "1"), now=1100) is False
+    assert token_ok(secret, "nonsense", now=1100) is False
+    assert token_ok("", token, now=1100) is False
+
+
+def test_guard_fails_closed_and_caps_hard() -> None:
+    from app.guard import SpendGuard
+
+    closed = SpendGuard(secret="", ip_hourly=5, daily=10)
+    decision = closed.authorised("anything")
+    assert decision.allowed is False and decision.status == 503
+
+    guard = SpendGuard(secret="k", ip_hourly=2, daily=3)
+    assert guard.authorised(None).status == 401
+    assert guard.authorised("wrong").status == 401
+    assert guard.authorised("k").allowed is True
+
+    assert guard.take("1.1.1.1").allowed is True
+    assert guard.take("1.1.1.1").allowed is True
+    third = guard.take("1.1.1.1")
+    assert third.allowed is False and third.code == "ip_cap_reached"
+    assert guard.take("2.2.2.2").allowed is True
+    fourth = guard.take("3.3.3.3")
+    assert fourth.allowed is False and fourth.code == "daily_cap_reached"
+
+
+def test_live_routes_refuse_without_the_key_and_after_the_cap() -> None:
+    import os
+    import tempfile
+
+    from fastapi.testclient import TestClient
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["GURUVU_DATA_DIR"] = tmp
+        from app import main as app_main  # noqa: E402
+
+        class FakeClient:
+            async def chat(self, messages, **kwargs):
+                return "ఇది ఒక జవాబు."
+
+            async def speak(self, text, **kwargs):
+                return b"RIFF0000WAVE"
+
+        app_main.store.directory.mkdir(parents=True, exist_ok=True)
+        app_main.client = FakeClient()   # pretend the key is on
+        app_main.settings.mock = False
+        app_main.guard.secret = "demo-key"
+        app_main.guard.ip_hourly = 2
+        app_main.guard.daily = 50
+        app_main.guard._hits.clear()
+        app_main.guard._day_count = 0
+
+        with TestClient(app_main.app) as http:
+            missing = http.post("/api/ask-text", json={"question": "కణం అంటే ఏమిటి?"})
+            assert missing.status_code == 401, missing.text
+            assert missing.json()["error"] == "access_key_required"
+
+            wrong = http.post("/api/ask-text", json={"question": "కణం?"}, headers={"X-Guruvu-Key": "nope"})
+            assert wrong.status_code == 401
+            assert wrong.json()["error"] == "access_key_invalid"
+
+            first = http.post(
+                "/api/ask-text", json={"question": "కణం అంటే ఏమిటి?"}, headers={"X-Guruvu-Key": "demo-key"}
+            )
+            assert first.status_code == 200, first.text
+            assert first.json()["answer"] == "ఇది ఒక జవాబు."
+            assert first.json()["mock"] is False
+
+            second = http.post(
+                "/api/ask-text", json={"question": "మళ్లీ?"}, headers={"X-Guruvu-Key": "demo-key"}
+            )
+            assert second.status_code == 200, second.text
+
+            capped = http.post(
+                "/api/ask-text", json={"question": "మళ్లీ?"}, headers={"X-Guruvu-Key": "demo-key"}
+            )
+            assert capped.status_code == 429, capped.text
+            assert capped.json()["error"] == "ip_cap_reached"
+
+            # keyless demo: no key, no model, still answers everyone
+            app_main.client = None
+            demo = http.post("/api/ask-text", json={"question": "డెమో?"})
+            assert demo.status_code == 200, demo.text
+            assert demo.json()["mock"] is True
 
 
 if __name__ == "__main__":

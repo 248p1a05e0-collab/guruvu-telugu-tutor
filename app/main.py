@@ -11,7 +11,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from . import mock
 from .chapters import ChapterStore
 from .config import ROOT, settings
+from .guard import SpendGuard
 from .quiz import build_quiz, grade as grade_quiz
 from .sample_chapter import SAMPLE_PAGES, SAMPLE_SOURCE, SAMPLE_TEXT, SAMPLE_TITLE
 from .sarvam import CreditsExhausted, SarvamClient, SarvamError
@@ -30,6 +31,11 @@ store = ChapterStore(settings.data_dir)
 sessions: dict[str, Session] = {}
 quizzes: dict[str, dict] = {}
 client: SarvamClient | None = None
+guard = SpendGuard(
+    secret=settings.access_key,
+    ip_hourly=settings.ip_hourly_cap,
+    daily=settings.daily_cap,
+)
 
 
 @asynccontextmanager
@@ -116,8 +122,46 @@ async def answer_question(
     }
 
 
+def _live() -> bool:
+    """True only when a request would really reach Sarvam and spend credits."""
+    return not settings.mock and client is not None
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if forwarded:
+        return forwarded
+    return request.client.host if request.client else "unknown"
+
+
+def _spend_guard(request: Request) -> JSONResponse | None:
+    """Refuse a paid call that the access key or a cap does not allow.
+
+    Returns an error response when the call must not happen, otherwise None.
+    In mock mode nothing is spent, so the keyless demo stays open to everyone.
+    """
+    if not _live():
+        return None
+    supplied = request.headers.get("x-guruvu-key") or request.query_params.get("key")
+    decision = guard.authorised(supplied)
+    if not decision.allowed:
+        return JSONResponse(
+            status_code=decision.status,
+            content={"error": decision.code, "message": decision.message},
+        )
+    decision = guard.take(_client_ip(request))
+    if not decision.allowed:
+        return JSONResponse(
+            status_code=decision.status,
+            content={"error": decision.code, "message": decision.message},
+            headers={"Retry-After": "900"},
+        )
+    return None
+
+
 @app.post("/api/ask")
 async def ask(
+    request: Request,
     audio: UploadFile | None = File(default=None),
     text: str | None = Form(default=None),
     language: str = Form(default="te-IN"),
@@ -126,6 +170,9 @@ async def ask(
     speak: bool = Form(default=True),
 ):
     """Voice in, voice out. Audio is optional so the same route serves typing."""
+    blocked = _spend_guard(request)
+    if blocked is not None:
+        return blocked
     session = get_session(session_id, language)
     timings: dict[str, float] = {}
     started = time.perf_counter()
@@ -189,7 +236,10 @@ class TextAsk(BaseModel):
 
 
 @app.post("/api/ask-text")
-async def ask_text(body: TextAsk):
+async def ask_text(body: TextAsk, request: Request):
+    blocked = _spend_guard(request)
+    if blocked is not None:
+        return blocked
     session = get_session(body.session_id, body.language)
     if settings.mock or client is None:
         chapter = store.get(body.chapter_id)
@@ -218,11 +268,15 @@ async def ask_text(body: TextAsk):
 
 @app.post("/api/chapter")
 async def upload_chapter(
+    request: Request,
     file: UploadFile = File(...),
     language: str = Form(default="te-IN"),
     title: str | None = Form(default=None),
 ):
     """Parse a chapter PDF with Sarvam Vision and store it for teaching."""
+    blocked = _spend_guard(request)
+    if blocked is not None:
+        return blocked
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(status_code=415, detail="Upload a PDF chapter.")
     blob = await file.read()
@@ -325,7 +379,10 @@ async def check_quiz(body: QuizAnswers):
 
 
 @app.delete("/api/chapter/{chapter_id}")
-async def delete_chapter(chapter_id: str):
+async def delete_chapter(chapter_id: str, request: Request):
+    blocked = _spend_guard(request)
+    if blocked is not None:
+        return blocked
     if not store.delete(chapter_id):
         raise HTTPException(status_code=404, detail="No such chapter")
     return {"deleted": chapter_id}
@@ -345,6 +402,7 @@ async def health():
         },
         "voices": settings.voices,
         "chapters": len(store.list()),
+        "guard": {**guard.snapshot(), "live": _live()},
         "features": ["voice_tutor", "chapter_grounding", "check_yourself_quiz", "sample_chapter"],
     }
 

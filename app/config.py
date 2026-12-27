@@ -28,6 +28,13 @@ def _flag(name: str, default: str = "0") -> bool:
     return os.environ.get(name, default).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, str(default)).strip())
+    except ValueError:
+        return default
+
+
 class Settings:
     api_key: str = os.environ.get("SARVAM_API_KEY", "").strip()
     base_url: str = os.environ.get("SARVAM_BASE_URL", "https://api.sarvam.ai").rstrip("/")
@@ -38,6 +45,12 @@ class Settings:
     docai_model: str = os.environ.get("DOCAI_MODEL", "sarvam-vision-v1")
 
     data_dir: Path = Path(os.environ.get("GURUVU_DATA_DIR", ROOT / "data" / "chapters"))
+
+    # Spending guards. The key is what a shared live link carries; the caps are
+    # hard stops on paid model calls (see app/guard.py).
+    access_key: str = os.environ.get("GURUVU_ACCESS_KEY", "").strip()
+    ip_hourly_cap: int = _int("GURUVU_IP_HOURLY_CAP", 20)
+    daily_cap: int = _int("GURUVU_DAILY_CAP", 400)
 
     # Mock mode never calls Sarvam. It exists so the UI can be built offline,
     # and it is always labelled as mock in the API response and on screen.

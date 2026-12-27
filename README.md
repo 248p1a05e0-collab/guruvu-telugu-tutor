@@ -61,6 +61,34 @@ curl -X POST localhost:8000/api/quiz/grade -H 'Content-Type: application/json' \
   -d '{"quiz_id":"<quiz id>","answers":{"q1":2}}'
 ```
 
+## Spending guards
+
+The public app is safe to leave up with a key on it. Every route that would make
+a paid Sarvam call (`/api/ask`, `/api/ask-text`, `/api/chapter`, and the chapter
+delete) passes through two guards in `app/guard.py` before it touches the network:
+
+- **Access key.** A live call must carry the key: `?key=...` in the link, an
+  `X-Guruvu-Key` header, or a short signed token minted from it that expires on
+  its own. Live mode with no key configured refuses every paid call (503) rather
+  than answering openly.
+- **Caps.** A per-IP hourly cap (`GURUVU_IP_HOURLY_CAP`, default 20 model calls)
+  and a global daily cap (`GURUVU_DAILY_CAP`, default 400). Both are hard stops
+  that return 429 with a plain explanation and never fall through to a model.
+
+The keyless demo is untouched: in mock mode no model is called, so no key is
+asked for and anyone can open the page and try it. `GET /api/health` reports the
+cap numbers and how much of the day is used, never the key.
+
+```bash
+export GURUVU_ACCESS_KEY="$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')"
+export GURUVU_IP_HOURLY_CAP=20
+export GURUVU_DAILY_CAP=400
+python scripts/mint_link.py 86400   # prints a live link that expires in a day
+```
+
+The counters live in memory, so a restart or a Render spin-down resets them. That
+is the right trade for a free tier: the caps bound a burst, not a month.
+
 ## Screenshots and sample
 
 - [Offline demo with the saved voice answer](docs/screen-demo.png)
@@ -77,7 +105,7 @@ The bundled WAV is a real Bulbul answer generated in an earlier one-off Sarvam r
 python tests/test_core.py
 ```
 
-These local checks cover chapter retrieval, tutor prompts, audio handling, the offline sample path, quiz building and grading, and the quiz and sample-chapter routes end to end in offline mode. They make no Sarvam API calls. `scripts/selftest.py` calls live endpoints and can consume credits; do not run it unless you intentionally want a live API check.
+These local checks cover chapter retrieval, tutor prompts, audio handling, the offline sample path, quiz building and grading, the quiz and sample-chapter routes end to end in offline mode, the access key and its expiring tokens, both caps, and the live routes refusing without a key and once the cap is hit. They make no Sarvam API calls. `scripts/selftest.py` calls live endpoints and can consume credits; do not run it unless you intentionally want a live API check.
 
 ## Project layout
 
@@ -88,6 +116,7 @@ app/
   tutor.py     Teaching prompt and per-session history
   chapters.py  PDF chapter chunking and local retrieval
   quiz.py      Check-yourself quiz built from the chapter text
+  guard.py     Access key and spend caps in front of every paid call
   sample_chapter.py  Built in Telugu chapter for the keyless demo
   mock.py      Honest keyless demo responses and saved sample audio
 static/        Responsive browser UI

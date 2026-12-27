@@ -5,3 +5,4 @@ __pycache__/
 data/chapters/*
 !data/chapters/.gitkeep
 .DS_Store
+.access_key
