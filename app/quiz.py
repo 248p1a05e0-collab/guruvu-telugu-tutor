@@ -135,6 +135,10 @@ def build_quiz(chapter: Chapter, count: int = 4, seed: int | None = None) -> lis
     for line in lines:
         if not (40 <= len(line) <= 260):
             continue
+        # A heading is not a sentence: it has no verb and no full stop, so a
+        # blank in it makes no sense as a question.
+        if not line.rstrip().endswith((".", "?", "!", "।")):
+            continue
         # A good blank is a term this chapter uses once, so it names one idea.
         term = _pick_term(line, counts)
         if term is None:

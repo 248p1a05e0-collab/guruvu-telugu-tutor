@@ -126,6 +126,7 @@ def test_quiz_comes_from_the_chapter() -> None:
         assert len(question.options) == 4
         assert len(set(question.options)) == 4
         assert question.options[question.answer_index] in question.source
+        assert question.source.rstrip().endswith((".", "?", "!", "।")), question.source
         # putting the answer back must give the chapter sentence exactly
         assert question.prompt.replace(BLANK, question.options[question.answer_index]) == question.source
         assert "answer_index" not in question.public()
