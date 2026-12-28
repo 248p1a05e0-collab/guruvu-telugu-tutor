@@ -20,7 +20,7 @@ from . import mock
 from .chapters import ChapterStore
 from .config import ROOT, settings
 from .guard import SpendGuard
-from .quiz import build_quiz, grade as grade_quiz
+from .quiz import build_quiz, build_review_quiz, grade as grade_quiz
 from .sample_chapter import SAMPLE_PAGES, SAMPLE_SOURCE, SAMPLE_TEXT, SAMPLE_TITLE
 from .sarvam import CreditsExhausted, SarvamClient, SarvamError
 from .tutor import LANGUAGE_NAMES, Session, build_messages
@@ -355,7 +355,7 @@ async def make_quiz(body: QuizRequest):
             detail="This chapter is too short to build a quiz. Upload a longer chapter.",
         )
     quiz_id = uuid.uuid4().hex[:12]
-    quizzes[quiz_id] = {"chapter": chapter.to_meta(), "questions": questions}
+    quizzes[quiz_id] = {"chapter": chapter.to_meta(), "chapter_obj": chapter, "questions": questions, "answers": {}}
     if len(quizzes) > 200:
         for stale in list(quizzes)[:-200]:
             quizzes.pop(stale, None)
@@ -374,8 +374,58 @@ async def check_quiz(body: QuizAnswers):
     if entry is None:
         raise HTTPException(status_code=404, detail="That quiz has expired. Start a new one.")
     result = grade_quiz(entry["questions"], body.answers)
+    entry["answers"] = dict(body.answers)
     result["chapter"] = entry["chapter"]
     return result
+
+
+class QuizReview(BaseModel):
+    quiz_id: str
+    seed: int | None = None
+
+
+@app.post("/api/quiz/review")
+async def review_quiz(body: QuizReview):
+    """Drill exactly the sentences this student got wrong.
+
+    The retry blanks a different word in the same sentence, so the student meets
+    the idea again instead of memorising one blank. Nothing missed means a fresh
+    set from the same chapter.
+    """
+    entry = quizzes.get(body.quiz_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="That quiz has expired. Start a new one.")
+    chapter = entry.get("chapter_obj")
+    if chapter is None:
+        raise HTTPException(status_code=409, detail="That quiz can no longer be reviewed. Start a new one.")
+
+    answers = entry.get("answers") or {}
+    misses = [
+        {"source": q.source, "answer": q.options[q.answer_index]}
+        for q in entry["questions"]
+        if answers.get(q.id) != q.answer_index
+    ]
+    questions = build_review_quiz(chapter, misses, seed=body.seed)
+    if not questions:
+        questions = build_quiz(chapter, count=4, seed=body.seed)
+
+    quiz_id = uuid.uuid4().hex[:12]
+    quizzes[quiz_id] = {
+        "chapter": entry["chapter"],
+        "chapter_obj": chapter,
+        "questions": questions,
+        "answers": {},
+    }
+    if len(quizzes) > 200:
+        for stale in list(quizzes)[:-200]:
+            quizzes.pop(stale, None)
+    return {
+        "quiz_id": quiz_id,
+        "chapter": entry["chapter"],
+        "count": len(questions),
+        "reviewed": len(misses),
+        "questions": [q.public() for q in questions],
+    }
 
 
 @app.delete("/api/chapter/{chapter_id}")

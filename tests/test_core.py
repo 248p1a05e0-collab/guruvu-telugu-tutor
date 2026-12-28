@@ -288,6 +288,86 @@ def test_live_routes_refuse_without_the_key_and_after_the_cap() -> None:
             assert demo.json()["mock"] is True
 
 
+def test_review_quiz_drills_the_sentences_you_missed() -> None:
+    from app.quiz import BLANK, build_quiz, build_review_quiz
+    from app.sample_chapter import SAMPLE_TEXT
+
+    chapter = Chapter(
+        id="rev1",
+        title="Sample",
+        text=SAMPLE_TEXT,
+        chunks=chunk_text(SAMPLE_TEXT),
+        language="te-IN",
+        source="test",
+        pages=2,
+    )
+    questions = build_quiz(chapter, count=4, seed=5)
+    misses = [{"source": q.source, "answer": q.options[q.answer_index]} for q in questions[:2]]
+    review = build_review_quiz(chapter, misses, seed=5)
+
+    assert len(review) == 2, review
+    assert [q.source for q in review] == [q.source for q in questions[:2]]
+    for old, new in zip(questions[:2], review):
+        assert BLANK in new.prompt
+        assert len(new.options) == 4
+        assert new.prompt.replace(BLANK, new.options[new.answer_index]) == new.source
+    # at least one retry asks about a different word than the one that was missed
+    assert any(
+        new.options[new.answer_index] != old.options[old.answer_index]
+        for old, new in zip(questions[:2], review)
+    )
+    assert build_review_quiz(chapter, []) == []
+
+
+def test_review_route_over_http() -> None:
+    import os
+    import tempfile
+
+    from fastapi.testclient import TestClient
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["GURUVU_DATA_DIR"] = tmp
+        from app import main as app_main  # noqa: E402
+
+        app_main.settings.mock = True
+        app_main.client = None
+        app_main.store.directory.mkdir(parents=True, exist_ok=True)
+
+        with TestClient(app_main.app) as http:
+            chapter_id = http.post("/api/chapter/sample").json()["chapter"]["id"]
+            quiz = http.post("/api/quiz", json={"chapter_id": chapter_id, "count": 4}).json()
+
+            # nothing answered: everything is a miss, so every sentence comes back
+            graded = http.post("/api/quiz/grade", json={"quiz_id": quiz["quiz_id"], "answers": {}}).json()
+            assert graded["score"] == 0
+            review = http.post("/api/quiz/review", json={"quiz_id": quiz["quiz_id"]})
+            assert review.status_code == 200, review.text
+            body = review.json()
+            assert body["reviewed"] == 4
+            assert body["count"] == 4
+            sources = {row["source"] for row in graded["results"]}
+            assert len(sources) == 4
+
+            # now answer everything right: the review is a fresh set, not a drill
+            right = {row["id"]: row["correct_index"] for row in graded["results"]}
+            perfect = http.post(
+                "/api/quiz/grade", json={"quiz_id": body["quiz_id"], "answers": {}}
+            ).json()
+            assert perfect["total"] == 4
+            # grade the fresh set correctly, then ask for a review again
+            correct_answers = {row["id"]: row["correct_index"] for row in perfect["results"]}
+            scored = http.post(
+                "/api/quiz/grade", json={"quiz_id": body["quiz_id"], "answers": correct_answers}
+            ).json()
+            assert scored["score"] == 4
+            again = http.post("/api/quiz/review", json={"quiz_id": body["quiz_id"]}).json()
+            assert again["reviewed"] == 0
+            assert again["count"] == 4
+
+            missing = http.post("/api/quiz/review", json={"quiz_id": "nope"})
+            assert missing.status_code == 404
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for test in tests:

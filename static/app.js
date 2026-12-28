@@ -347,7 +347,7 @@ $("pdf").addEventListener("change", (event) => {
 });
 
 // ---- Check yourself: a quiz built from the loaded chapter -------------------
-const quiz = { id: null, questions: [], index: 0, answers: {}, score: 0 };
+const quiz = { id: null, questions: [], index: 0, answers: {}, score: 0, results: {} };
 const quizCard = $("quizCard");
 
 function quizReset() {
@@ -356,6 +356,10 @@ function quizReset() {
   quiz.index = 0;
   quiz.answers = {};
   quiz.score = 0;
+  quiz.results = {};
+  $("quizReview").classList.add("hidden");
+  $("quizReview").innerHTML = "";
+  $("quizPractice").classList.add("hidden");
   $("quizPrompt").textContent = "";
   $("quizOptions").innerHTML = "";
   $("quizWhy").classList.add("hidden");
@@ -440,6 +444,7 @@ async function answerQuestion(choice) {
       else if (index === choice) button.classList.add("wrong");
     });
     quiz.score = data.score;
+    (data.results || []).forEach((row) => (quiz.results[row.id] = row));
     $("quizWhy").textContent = result.correct
       ? `Correct. ${result.source}`
       : `Not quite. The chapter says: ${result.source}`;
@@ -461,6 +466,61 @@ function finishQuiz() {
     quiz.score === total ? "Perfect score." : quiz.score * 2 >= total ? "Good going." : "Worth another read of the chapter.";
   $("quizScore").textContent = `${quiz.score} / ${total} · ${line}`;
   $("quizAgain").classList.remove("hidden");
+
+  // Show what the chapter says for each answer that went wrong, then offer to
+  // drill exactly those sentences with a different blank in each one.
+  const misses = quiz.questions.filter((q) => quiz.results[q.id] && !quiz.results[q.id].correct);
+  const box = $("quizReview");
+  box.innerHTML = "";
+  if (!misses.length) {
+    box.classList.add("hidden");
+    $("quizPractice").classList.add("hidden");
+    return;
+  }
+  const head = document.createElement("p");
+  head.className = "quiz-review-head";
+  head.textContent = misses.length === 1 ? "One to review. The chapter says:" : `${misses.length} to review. The chapter says:`;
+  box.appendChild(head);
+  const list = document.createElement("ul");
+  misses.forEach((q) => {
+    const row = document.createElement("li");
+    row.textContent = quiz.results[q.id].source;
+    list.appendChild(row);
+  });
+  box.appendChild(list);
+  box.classList.remove("hidden");
+  $("quizPractice").textContent = misses.length === 1 ? "Practice that one" : `Practice those ${misses.length}`;
+  $("quizPractice").classList.remove("hidden");
+}
+
+async function practiceMissed() {
+  if (!quiz.id) return;
+  try {
+    const res = await fetch("/api/quiz/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quiz_id: quiz.id }),
+    });
+    if (!res.ok) {
+      await handleError(res);
+      return;
+    }
+    const data = await res.json();
+    quiz.id = data.quiz_id;
+    quiz.questions = data.questions || [];
+    quiz.index = 0;
+    quiz.answers = {};
+    quiz.score = 0;
+    quiz.results = {};
+    $("quizReview").classList.add("hidden");
+    $("quizReview").innerHTML = "";
+    $("quizPractice").classList.add("hidden");
+    $("quizAgain").classList.add("hidden");
+    $("quizScore").textContent = "";
+    showQuestion();
+  } catch {
+    showBanner("Could not build the review quiz. Is the server running?", true);
+  }
 }
 
 async function loadSampleChapter() {
@@ -485,6 +545,7 @@ async function loadSampleChapter() {
 $("quizStart").addEventListener("click", startQuiz);
 $("quizClose").addEventListener("click", closeQuiz);
 $("quizAgain").addEventListener("click", startQuiz);
+$("quizPractice").addEventListener("click", practiceMissed);
 $("quizNext").addEventListener("click", () => {
   quiz.index += 1;
   showQuestion();

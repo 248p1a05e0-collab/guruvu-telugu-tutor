@@ -226,6 +226,10 @@ body {
   margin: 12px 0 0; font-size: 13.5px; line-height: 1.7; color: #cfd6ff;
   border-left: 2px solid rgba(53,208,186,.5); padding-left: 10px;
 }
+.quiz-review { margin-top: 12px; font-size: 13.5px; line-height: 1.7; color: #cfd6ff; }
+.quiz-review-head { margin: 0 0 6px; color: var(--muted); font-size: 12.5px; }
+.quiz-review ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.quiz-review li { color: #e6e9ff; }
 .quiz-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .quiz-score { font-size: 13px; color: var(--accent-2); font-variant-numeric: tabular-nums; }
 
