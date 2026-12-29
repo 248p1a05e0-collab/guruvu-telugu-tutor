@@ -254,9 +254,23 @@ $("replay").addEventListener("click", () => {
   }
 });
 
-document.querySelectorAll("#samples button").forEach((chip) => {
+// The three starter questions follow the lesson language, so a Hindi page
+// does not offer Telugu questions.
+const SAMPLE_KEYS = { "te-IN": "te", "hi-IN": "hi", "en-IN": "en" };
+
+function paintSamples() {
+  const key = SAMPLE_KEYS[state.lang] || "te";
+  document.querySelectorAll("#samples .sample").forEach((chip) => {
+    const text = chip.dataset[key] || chip.dataset.te;
+    chip.textContent = text;
+    chip.dataset.q = text;
+  });
+}
+
+document.querySelectorAll("#samples .sample").forEach((chip) => {
   chip.addEventListener("click", () => askWithText(chip.dataset.q));
 });
+paintSamples();
 
 document.querySelectorAll(".lang").forEach((button) => {
   button.addEventListener("click", () => {
@@ -264,6 +278,7 @@ document.querySelectorAll(".lang").forEach((button) => {
     button.classList.add("active");
     state.lang = button.dataset.lang;
     state.sessionId = null;
+    paintSamples();
     hideBanner();
   });
 });
