@@ -525,7 +525,7 @@ async function practiceMissed() {
 
 async function loadSampleChapter() {
   try {
-    const res = await fetch("/api/chapter/sample", { method: "POST" });
+    const res = await fetch(`/api/chapter/sample?language=${encodeURIComponent(state.lang)}`, { method: "POST" });
     if (!res.ok) {
       await handleError(res);
       return;
@@ -535,7 +535,8 @@ async function loadSampleChapter() {
     $("chapterStatus").textContent = `Teaching from “${data.chapter.title}”`;
     $("chapterStatus").classList.remove("hidden");
     await loadChapters();
-    showBanner("Sample chapter loaded: ask a question, or take the quiz below.");
+    const names = { "te-IN": "Telugu", "hi-IN": "Hindi", "en-IN": "English" };
+    showBanner(`Sample chapter loaded in ${names[state.lang] || "Telugu"}: ask a question, or take the quiz below.`);
     startQuiz();
   } catch {
     showBanner("Could not load the sample chapter. Is the server running?", true);

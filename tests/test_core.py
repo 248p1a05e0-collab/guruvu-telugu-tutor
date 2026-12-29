@@ -369,6 +369,52 @@ def test_review_route_over_http() -> None:
             assert missing.status_code == 404
 
 
+def test_sample_chapter_in_every_lesson_language() -> None:
+    import os
+    import tempfile
+
+    from fastapi.testclient import TestClient
+
+    from app.sample_chapter import SAMPLES
+
+    assert set(SAMPLES) == {"te-IN", "hi-IN", "en-IN"}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["GURUVU_DATA_DIR"] = tmp
+        from app import main as app_main  # noqa: E402
+
+        app_main.settings.mock = True
+        app_main.client = None
+        app_main.store.directory.mkdir(parents=True, exist_ok=True)
+
+        with TestClient(app_main.app) as http:
+            for language, script_range in (("te-IN", (0x0C00, 0x0C7F)), ("hi-IN", (0x0900, 0x097F))):
+                first = http.post(f"/api/chapter/sample?language={language}").json()
+                assert first["chapter"]["language"] == language
+                again = http.post(f"/api/chapter/sample?language={language}").json()
+                assert again["created"] is False
+                assert again["chapter"]["id"] == first["chapter"]["id"]
+
+                quiz = http.post(
+                    "/api/quiz", json={"chapter_id": first["chapter"]["id"], "count": 4}
+                ).json()
+                assert quiz["count"] >= 3
+                for question in quiz["questions"]:
+                    low, high = script_range
+                    assert any(low <= ord(ch) <= high for ch in question["prompt"]), question["prompt"]
+
+            english = http.post("/api/chapter/sample?language=en-IN").json()
+            assert english["chapter"]["language"] == "en-IN"
+            quiz = http.post("/api/quiz", json={"chapter_id": english["chapter"]["id"], "count": 4}).json()
+            assert quiz["count"] >= 3
+            for question in quiz["questions"]:
+                assert all(ord(ch) < 0x0900 for ch in question["prompt"]), question["prompt"]
+
+            # an unknown language falls back to Telugu rather than failing
+            fallback = http.post("/api/chapter/sample?language=fr-FR").json()
+            assert fallback["chapter"]["language"] == "te-IN"
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for test in tests:

@@ -14,7 +14,9 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_WORD = re.compile(r"[\w\u0C00-\u0C7F]+", re.UNICODE)
+# Devanagari and Telugu vowel signs are combining marks, not \w, so the
+# scripts are spelled out: without this a Hindi word breaks at its first matra.
+_WORD = re.compile(r"[\w\u0900-\u097F\u0C00-\u0C7F]+", re.UNICODE)
 
 
 def _tokens(text: str) -> list[str]:

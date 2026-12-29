@@ -60,7 +60,7 @@ pass tests the idea rather than the same missing word. Answer everything right
 and the review is simply a fresh set from the chapter. Still no model calls and
 still no credits.
 
-`POST /api/chapter/sample` loads a built in Telugu biology chapter (cell, photosynthesis, respiration, cell division), so a judge can try the tutor and the quiz without a PDF, an API key or a credit.
+`POST /api/chapter/sample?language=te-IN|hi-IN|en-IN` loads a built in biology chapter in that language (cell, photosynthesis, respiration, cell division), so a judge can try the tutor and the quiz without a PDF, an API key or a credit. The three samples carry the same lesson, so flipping the language switch on the page really changes what the tutor and the quiz say.
 
 ```bash
 curl -X POST localhost:8000/api/chapter/sample
@@ -126,7 +126,7 @@ app/
   chapters.py  PDF chapter chunking and local retrieval
   quiz.py      Check-yourself quiz and the review drill, from the chapter text
   guard.py     Access key and spend caps in front of every paid call
-  sample_chapter.py  Built in Telugu chapter for the keyless demo
+  sample_chapter.py  Built in Telugu, Hindi and English chapters for the keyless demo
   mock.py      Honest keyless demo responses and saved sample audio
 static/        Responsive browser UI
 tests/        Local checks and an API stub

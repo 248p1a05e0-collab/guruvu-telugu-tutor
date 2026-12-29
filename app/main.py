@@ -21,7 +21,7 @@ from .chapters import ChapterStore
 from .config import ROOT, settings
 from .guard import SpendGuard
 from .quiz import build_quiz, build_review_quiz, grade as grade_quiz
-from .sample_chapter import SAMPLE_PAGES, SAMPLE_SOURCE, SAMPLE_TEXT, SAMPLE_TITLE
+from .sample_chapter import SAMPLE_PAGES, SAMPLE_SOURCE, sample_for, sample_source
 from .sarvam import CreditsExhausted, SarvamClient, SarvamError
 from .tutor import LANGUAGE_NAMES, Session, build_messages
 
@@ -326,16 +326,20 @@ class QuizAnswers(BaseModel):
 
 
 @app.post("/api/chapter/sample")
-async def load_sample_chapter():
-    """Load the built in Telugu chapter so the tutor works with no PDF and no key."""
+async def load_sample_chapter(language: str = "te-IN"):
+    """Load the built in chapter for this language, so the tutor works with no PDF and no key."""
+    if language not in LANGUAGE_NAMES:
+        language = "te-IN"
+    source = sample_source(language)
     for meta in store.list():
-        if meta.get("source") == SAMPLE_SOURCE:
+        if meta.get("source") == source:
             return {"chapter": meta, "created": False}
+    sample = sample_for(language)
     chapter = store.add(
-        title=SAMPLE_TITLE,
-        text=SAMPLE_TEXT,
-        language="te-IN",
-        source=SAMPLE_SOURCE,
+        title=sample["title"],
+        text=sample["text"],
+        language=language,
+        source=source,
         pages=SAMPLE_PAGES,
     )
     return {"chapter": chapter.to_meta(), "created": True}
