@@ -1,10 +1,28 @@
 # గురువు Guruvu
 
-A Telugu-first voice tutor for students. Ask a question in your language and, in live mode, Guruvu transcribes it, explains it, then speaks the answer. Upload a chapter PDF and it can answer from that chapter.
+A voice tutor for Indian students. Ask a question in Telugu, Hindi or English and, in live mode, Guruvu transcribes it, explains it out loud, then checks whether it stuck. Load a chapter and it teaches from that chapter only.
 
 **Public demo:** https://guruvu-telugu-tutor.onrender.com
 
-The public instance runs without an API key. Tap the Telugu photosynthesis sample to hear a saved Bulbul recording from an earlier real Sarvam run. That sample does not make a new API call. Other typed questions return an offline text-only demo answer. The microphone and chapter parser are disabled in offline mode so the demo does not imply those live services ran.
+## What it does
+
+1. **Teach.** A spoken or typed question, answered in the student's language and spoken back with Bulbul. With a chapter loaded, the answer comes from the chapter's own passages and says so when the chapter does not cover something.
+2. **Check.** One tap builds a quiz from the loaded chapter. Every question is a real chapter sentence with one key term blanked, and the wrong options are other terms from the same chapter, so a question can never ask something the chapter does not say. No model call, no credits.
+3. **Review.** When the quiz ends, Guruvu lists the chapter sentences behind every answer that went wrong and drills exactly those, blanking a different word in each retry.
+4. **Three languages.** Telugu, Hindi and English, each with its own sample chapter, so the language switch changes the teaching, the quiz and the starter questions.
+
+## Try it in 60 seconds, no key needed
+
+1. Open the demo link.
+2. Tap **Load a sample chapter** (in whichever language you picked).
+3. Tap **Quiz me on this chapter**, answer four questions, and watch the review list at the end.
+4. Tap **Practice what I missed** to drill only the sentences you got wrong.
+
+The public instance runs without an API key, so no Sarvam call is made there and nothing is spent. Typed questions return a clearly labelled offline answer, the microphone and PDF parser are disabled, and the page says so. With a key on the server, the same page makes real Saaras, Sarvam 105B, Bulbul and Document AI calls, behind the access key and caps described below.
+
+![A quiz built from the loaded chapter, with the review list and the practice button](docs/screen-quiz.png)
+
+![The same tutor in Hindi: Hindi sample chapter, Hindi starter questions, Hindi quiz](docs/screen-hindi.png)
 
 ![Offline demo answer and the four Sarvam models used in live mode](docs/screen-demo.png)
 
